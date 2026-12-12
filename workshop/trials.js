@@ -2,6 +2,7 @@ import {methods} from './catalog.js';
 import {reserve, settle} from './inventory.js';
 import {assignment, begin, finish, setStation} from './stations.js';
 import {certify, dispatch} from './custody.js';
+import {declareReturn, verifyReturn} from './returns.js';
 import {entry, notice, requireRule, text, whole} from './rules.js';
 
 function create(state, input, at) {
@@ -95,6 +96,8 @@ const transitions = {
 export function apply(state, action, input, at) {
   if (action === 'create') return create(state, input, at);
   if (action === 'station') return setStation(state, input, at);
+  if (action === 'declare') return declareReturn(state, input, at);
+  if (action === 'verify') return verifyReturn(state, input, at);
   requireRule(Object.hasOwn(transitions, action), 'unknown_action', '此操作不存在', 404);
   const order = entry(state.orders, input.orderId, '工单');
   transitions[action](state, order, input, at);

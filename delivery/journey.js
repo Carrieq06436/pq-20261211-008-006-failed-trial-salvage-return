@@ -92,19 +92,19 @@ async function downloadCsv(page, revision) {
 async function confirmFrozenSelection(page, csv) {
   const advanced = await page.request.post('/api/actions/station', {
     headers: {'x-operation-id': 'late_shift_update'},
-    data: {revision: 11, stationId: 'P-01', enabled: false, reason: '下班交接'},
+    data: {revision: 13, stationId: 'P-01', enabled: false, reason: '下班交接'},
   });
   assert.equal(advanced.status(), 201);
   await button(page, '刷新工作台').click();
-  await page.getByText('工单台版次 12', {exact: true}).waitFor();
+  await page.getByText('工单台版次 14', {exact: true}).waitFor();
   const switchRevision = button(page, '切换到最新版次');
   await switchRevision.waitFor();
-  await page.getByText('当前查看版次 11', {exact: true}).waitFor();
-  assert.equal(await downloadCsv(page, 11), csv);
+  await page.getByText('当前查看版次 13', {exact: true}).waitFor();
+  assert.equal(await downloadCsv(page, 13), csv);
   await switchRevision.click();
-  await page.getByText('当前查看版次 12', {exact: true}).waitFor();
-  const newCsv = await downloadCsv(page, 12);
-  assert.equal(newCsv.replaceAll('"12","S-001"', '"11","S-001"'), csv);
+  await page.getByText('当前查看版次 14', {exact: true}).waitFor();
+  const newCsv = await downloadCsv(page, 14);
+  assert.equal(newCsv.replaceAll('"14","S-001"', '"13","S-001"'), csv);
 }
 
 export async function journey(page, host, capture) {
@@ -122,11 +122,36 @@ export async function journey(page, host, capture) {
   await info(page, '压力测量外壳 · 追溯').waitFor();
   const early = await downloadCsv(page, 6);
   assert.match(early, /"B-21","4","consumed","failed"/u);
+  assert.match(early, /"0","0","4"\r?$/mu); // 核准前历史版：无退料，净耗等于毛耗
   await capture('first_trace');
 
+  // 失败试次余料退回申报：3 单位待仓管核验，核验前不回补可用量
+  await page.locator('details', {hasText: '申报余料退回'}).locator('summary').click();
+  await form(page, {
+    拟退回数量: '3', 申报操作员: '台班一', 余料状况说明: '大半卷线材完好可复用',
+  }, '提交退料申报');
+  await page.getByText(/R-\d{4} · 申报 3 · 待仓管核验/u).waitFor();
+  const netCell = page.locator('.card > .facts').first()
+    .locator('div', {has: page.getByText('实际净耗合计', {exact: true})}).locator('dd');
+  assert.equal((await netCell.textContent()).trim(), '4');
+
+  // 仓管部分核准：2 单位入库，1 单位判不可复用损耗
+  await button(page, '退料核验').click();
+  await info(page, '退料核验').waitFor();
+  await capture('first_returns');
+  await form(page, {
+    核验结论: {option: 'partial'},
+    '核准入库数量（仅部分入库填写）': '2',
+    核验人: '仓管甲',
+    核验意见: '两单位验收入库，一单位划伤报废',
+  }, '提交核验结论');
+  await page.getByText('待核验（0）', {exact: true}).waitFor();
+  await page.getByText('已办结（1）', {exact: true}).waitFor();
+
+  // 回补 2 单位后，本工单复做可继续选原批 B-21 备料
   await button(page, '工单办理').click();
   await waitState(page, '待复做');
-  await plan(page, 'M-02', 'B-22');
+  await plan(page, 'M-02', 'B-21');
   await waitState(page, '已备料');
   await form(page, {操作员: '台班二'}, '开始试制');
   await waitState(page, '试制中');
@@ -140,6 +165,8 @@ export async function journey(page, host, capture) {
   await capture('first_handoff');
   const preHandoff = await get(page, '/api/orders/S-001/trace');
   assert.equal(preHandoff.order.phase, 'accepted');
+  assert.equal(preHandoff.approvedReturn, 2);
+  assert.equal(preHandoff.netConsumption, 6); // 毛耗 8 − 已核准退库 2
   await form(page, {接收人: '保管员', 接收地点: '样机柜', 签收编号: 'G-16'}, '确认样机交接');
   await page.getByText('G-16', {exact: true}).waitFor();
 
@@ -148,21 +175,29 @@ export async function journey(page, host, capture) {
   await page.getByRole('row', {name: /板材 B-21/u}).waitFor();
   await capture('first_materials');
   const {lots} = await get(page, '/api/stock');
-  assert.deepEqual(lots.slice(0, 2).map(lot => [lot.id, lot.consumed, lot.reserved, lot.available]),
-    [['B-21', 4, 0, 14], ['B-22', 4, 0, 4]]);
+  assert.deepEqual(lots.slice(0, 2).map(lot => [
+    lot.id, lot.consumed, lot.pendingReturn, lot.returned, lot.netConsumed, lot.reserved, lot.available,
+  ]), [
+    ['B-21', 8, 0, 2, 6, 0, 12],
+    ['B-22', 0, 0, 0, 0, 0, 8],
+  ]);
   await button(page, '工单办理').click();
   await waitState(page, '已交接');
   await button(page, '查看该单追溯').click();
   await info(page, '压力测量外壳 · 追溯').waitFor();
-  const final = await downloadCsv(page, 11);
-  assert.match(final, /"B-22","4","consumed","delivered","核验一","G-16"/u);
+  const final = await downloadCsv(page, 13);
+  assert.match(final, /"B-21","4","consumed","delivered","核验一","G-16"/u);
+  assert.match(final, /"B-21","4","consumed","failed","","","0","2","2"\r?$/mu);
   const prior = await get(page, '/api/orders/S-001/trace?revision=6');
   const report = await get(page, '/api/orders/S-001/trace');
   assert.equal(prior.order.phase, 'failed');
   assert.equal(prior.attempts.length, 1);
+  assert.equal(prior.netConsumption, 4); // 核准前历史版净耗仍是毛耗
   assert.equal(report.order.phase, 'delivered');
   assert.equal(report.attempts.length, 2);
   assert.equal(report.consumption, 8);
+  assert.equal(report.approvedReturn, 2);
+  assert.equal(report.netConsumption, 6);
   await confirmFrozenSelection(page, final);
   await capture('final_trace');
   return {early, final, prior, report, lots};

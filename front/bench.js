@@ -115,7 +115,10 @@ export function workOrder(detail, send, openTrace, openTransfers) {
     ['最近试次', attempt.id],
     ['工位', attempt.stationId],
     ['材料批', attempt.material.lotId],
-    ['用料量', attempt.material.quantity],
+    ['领用毛耗', attempt.material.quantity],
+    ['待核退料', attempt.returnSummary?.pending ?? 0],
+    ['已核准退库', attempt.returnSummary?.approved ?? 0],
+    ['实际净耗', attempt.returnSummary?.netConsumed ?? attempt.material.quantity],
     ['试制说明', attempt.outcome?.note],
     ['检验说明', attempt.inspection?.note],
   ]);

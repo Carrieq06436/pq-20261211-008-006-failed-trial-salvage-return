@@ -9,14 +9,16 @@ test('备料占用与开工实际扣料分别影响工位、材料、证据，�
   const orderId = reserved(app);
   const afterPlan = app.read();
   assert.equal(afterPlan.stations['M-01'].active, null);
-  assert.deepEqual(amounts(afterPlan.lots['B-21']), {received: 18, consumed: 0, reserved: 4, available: 14});
+  assert.deepEqual(amounts(afterPlan.lots['B-21']),
+    {received: 18, consumed: 0, returned: 0, reserved: 4, available: 14});
   assert.equal(detail(afterPlan, orderId).phase, 'reserved');
   assert.deepEqual(detail(afterPlan, orderId).actions, ['start', 'cancel']);
   app.next('start', {orderId, operator: '加工台甲'});
   const running = app.read();
   assert.equal(running.stations['M-01'].active, orderId + '/1');
   assert.equal(board(running).counts.running, 1);
-  assert.deepEqual(amounts(running.lots['B-21']), {received: 18, consumed: 4, reserved: 0, available: 14});
+  assert.deepEqual(amounts(running.lots['B-21']),
+    {received: 18, consumed: 4, returned: 0, reserved: 0, available: 14});
   app.next('station', {stationId: 'M-01', enabled: false, reason: '更换夹具'});
   assert.equal(board(app.read()).stations[0].enabled, false);
   assert.equal(board(app.read()).stations[0].active, orderId + '/1');

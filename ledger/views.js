@@ -2,6 +2,7 @@ import {methods, phases} from '../workshop/catalog.js';
 import {choices, inventory} from '../workshop/inventory.js';
 import {assess, candidates} from '../workshop/stations.js';
 import {dispatches} from '../workshop/custody.js';
+import {returnableStatuses, returnSummary} from '../workshop/returns.js';
 import {entry} from '../workshop/rules.js';
 
 const actions = {
@@ -56,7 +57,7 @@ export function detail(state, orderId) {
     actions: actions[order.phase],
     start,
     checks: method.checks,
-    attempt,
+    attempt: attempt ? attemptView(attempt) : null,
     stationOptions: canPlan ? candidates(state, method, order.pieces) : [],
     lotOptions: canPlan ? choices(state, method, order.pieces) : [],
   };
@@ -72,7 +73,28 @@ const eventLabels = {
   rejected: '终检退回',
   delivered: '确认交接',
   canceled: '撤单',
+  return_declared: '余料退回申报',
+  return_verified: '退料核验',
 };
+
+function attemptView(attempt) {
+  const returns = returnSummary(attempt);
+  return {
+    ...attempt,
+    returns: returns.records,
+    returnSummary: {
+      declared: returns.declared,
+      pending: returns.pendingQuantity,
+      approved: returns.approved,
+      netConsumed: returns.netConsumed,
+      remaining: returns.remaining,
+      eligible: returnableStatuses.includes(attempt.status) &&
+        attempt.material.status === 'consumed' &&
+        returns.records.every(item => item.status !== 'pending') &&
+        returns.remaining >= 2,
+    },
+  };
+}
 
 export function trace(state, orderId) {
   const order = entry(state.orders, orderId, '工单');
@@ -80,19 +102,51 @@ export function trace(state, orderId) {
   const stationEvents = Object.values(state.stations).flatMap(station =>
     station.history.filter(event => related.has(event.attemptId) || related.has(event.active))
       .map(event => ({stationId: station.id, ...event})));
+  const attempts = order.attempts.map(attemptView);
+  const sum = key => attempts.reduce((total, attempt) => total + attempt.returnSummary[key], 0);
   return {
     revision: state.revision,
     order: summary(order),
-    attempts: order.attempts,
+    attempts,
     events: order.history.map(event => ({...event, label: eventLabels[event.kind]})),
     stationEvents: stationEvents.sort((a, b) => a.at.localeCompare(b.at)),
-    consumption: order.attempts.reduce((sum, attempt) =>
-      sum + (attempt.material.status === 'consumed' ? attempt.material.quantity : 0), 0),
+    consumption: order.attempts.reduce((sumValue, attempt) =>
+      sumValue + (attempt.material.status === 'consumed' ? attempt.material.quantity : 0), 0),
+    pendingReturn: sum('pending'),
+    approvedReturn: sum('approved'),
+    netConsumption: sum('netConsumed'),
   };
 }
 
 export function stock(state) {
   return {revision: state.revision, lots: inventory(state)};
+}
+
+export function returns(state) {
+  const items = [];
+  for (const order of Object.values(state.orders)) {
+    for (const attempt of order.attempts) {
+      for (const record of attempt.returns ?? []) {
+        items.push({
+          id: record.id,
+          orderId: order.id,
+          orderTitle: order.title,
+          attemptId: attempt.id,
+          attemptStatus: attempt.status,
+          lotId: record.lotId,
+          lotName: state.lots[record.lotId]?.name ?? record.lotId,
+          quantity: record.quantity,
+          condition: record.condition,
+          operator: record.operator,
+          declaredAt: record.declaredAt,
+          status: record.status,
+          verification: record.verification ?? null,
+        });
+      }
+    }
+  }
+  items.sort((a, b) => (a.status === 'pending' ? -1 : 1) || a.declaredAt.localeCompare(b.declaredAt));
+  return {revision: state.revision, items};
 }
 
 export function transfers(state) {
@@ -106,11 +160,13 @@ function csvCell(value) {
 }
 
 export function traceCsv(report) {
-  const header = ['版次', '工单', '样机', '尝试', '工位', '材料批', '数量', '材料状态', '结果', '检验员', '签收编号'];
+  const header = ['版次', '工单', '样机', '尝试', '工位', '材料批', '数量', '材料状态', '结果', '检验员',
+    '签收编号', '待核退料', '已核准退库', '实际净耗'];
   const rows = report.attempts.map(attempt => [
     report.revision, report.order.id, report.order.title, attempt.id, attempt.stationId,
     attempt.material.lotId, attempt.material.quantity, attempt.material.status,
     attempt.status, attempt.inspection?.inspector, attempt.handoff?.receipt,
+    attempt.returnSummary.pending, attempt.returnSummary.approved, attempt.returnSummary.netConsumed,
   ]);
   return [header, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }

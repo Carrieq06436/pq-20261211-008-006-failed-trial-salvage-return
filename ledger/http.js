@@ -4,7 +4,7 @@ import {stat} from 'node:fs/promises';
 import {resolve, extname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {openLedger} from './store.js';
-import {board, detail, stock, trace, traceCsv, transfers} from './views.js';
+import {board, detail, returns as returnsView, stock, trace, traceCsv, transfers} from './views.js';
 import {Rejected, requireRule} from '../workshop/rules.js';
 
 const types = {
@@ -56,6 +56,7 @@ async function api(request, response, url, ledger) {
   const floor = ledger.read(selectedRevision(searchParams));
   if (pathname === '/api/board') return json(response, 200, board(floor));
   if (pathname === '/api/stock') return json(response, 200, stock(floor));
+  if (pathname === '/api/returns') return json(response, 200, returnsView(floor));
   if (pathname === '/api/transfers') return json(response, 200, transfers(floor));
   const match = pathname.match(/^\/api\/orders\/(S-\d+)(\/(trace|trace\.csv))?$/u);
   if (!match) throw new Rejected('not_found', '找不到请求的地址', 404);

@@ -1,13 +1,28 @@
 import {entry, requireRule} from './rules.js';
+import {returnSummary} from './returns.js';
 
 export function amounts(lot) {
   const reserved = Object.values(lot.reserved).reduce((sum, value) => sum + value, 0);
+  const returned = lot.returned ?? 0;
   return {
     received: lot.received,
     consumed: lot.consumed,
+    returned,
     reserved,
-    available: lot.received - lot.consumed - reserved,
+    available: lot.received - lot.consumed + returned - reserved,
   };
+}
+
+// 待仓管核验的退料申报数量：核验前绝不计入可用量，只用于对账展示
+export function pendingReturns(state, lotId) {
+  let pending = 0;
+  for (const order of Object.values(state.orders)) {
+    for (const attempt of order.attempts) {
+      if (attempt.material.lotId !== lotId || !attempt.returns) continue;
+      pending += returnSummary(attempt).pendingQuantity;
+    }
+  }
+  return pending;
 }
 
 export function assessLot(lot, method, pieces) {
@@ -47,11 +62,16 @@ export function choices(state, method, pieces) {
 }
 
 export function inventory(state) {
-  return Object.values(state.lots).map(lot => ({
-    id: lot.id,
-    name: lot.name,
-    material: lot.material,
-    ...amounts(lot),
-    reservations: Object.entries(lot.reserved).map(([attempt, quantity]) => ({attempt, quantity})),
-  }));
+  return Object.values(state.lots).map(lot => {
+    const pending = pendingReturns(state, lot.id);
+    return {
+      id: lot.id,
+      name: lot.name,
+      material: lot.material,
+      ...amounts(lot),
+      pendingReturn: pending,
+      netConsumed: lot.consumed - (lot.returned ?? 0),
+      reservations: Object.entries(lot.reserved).map(([attempt, quantity]) => ({attempt, quantity})),
+    };
+  });
 }

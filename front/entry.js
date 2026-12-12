@@ -6,6 +6,7 @@ const extensions = {
   materials: () => import('./materials.js'),
   handoffs: () => import('./handoffs.js'),
   trace: () => import('./trace.js'),
+  returns: () => import('./returns.js'),
 };
 
 const app = document.querySelector('#app');
@@ -18,7 +19,8 @@ const refresh = button('刷新工作台', () => loadBoard());
 const nav = node('nav', {class: 'tools', 'aria-label': '工作台视图'});
 const revisionLabel = node('p', {class: 'stamp'});
 nav.append(button('工单办理', () => show('order')), button('材料台账', () => show('materials')),
-  button('交接清单', () => show('handoffs')), button('工位管理', () => show('stations')), refresh);
+  button('退料核验', () => show('returns')), button('交接清单', () => show('handoffs')),
+  button('工位管理', () => show('stations')), refresh);
 const header = node('header', {class: 'site'},
   node('div', {}, node('h1', {}, '样机试制工单台'), revisionLabel), nav);
 app.append(header, node('div', {class: 'notices'}, notice, retry), content);
@@ -64,6 +66,10 @@ async function submit(operation) {
     if (receipt.orderId) selection.order = receipt.orderId;
     message(receipt.replayed ? '已找回原操作回执，版次 ' + receipt.revision : '办理成功，版次 ' + receipt.revision);
     await loadBoard();
+    if (selection.view === 'trace') {
+      selection.traceRevision = data.revision;
+      await show('trace');
+    }
   } catch (error) {
     if (error instanceof RequestError && error.status < 500) {
       pending = null;

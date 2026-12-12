@@ -20,13 +20,14 @@ const station = (id, title, methods, maxPieces) => ({
 });
 
 const lot = (id, name, material, received) => ({
-  id, name, material, received, consumed: 0, reserved: {},
+  id, name, material, received, consumed: 0, returned: 0, reserved: {},
 });
 
 export function newFloor() {
   return {
     revision: 0,
     nextOrder: 1,
+    nextReturn: 1,
     orders: {},
     stations: {
       'M-01': station('M-01', '精细试制台', ['milling'], 4),

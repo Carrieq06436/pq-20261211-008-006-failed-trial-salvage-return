@@ -45,11 +45,14 @@ button:disabled { opacity: .58; cursor: default; }
 .facts { display: grid; gap: .5rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr)); padding-block: .45rem; }
 dt, .compact { color: #526663; font-size: .85rem; }
 dd { margin: 0; }
-.scroll { overflow: auto; margin-block: .55rem; }
-table { border-collapse: collapse; width: 100%; white-space: nowrap; font-size: .88rem; }
+.scroll { overflow: auto; margin-block: .55rem; max-width: 100%; }
+table { border-collapse: collapse; width: 100%; white-space: nowrap; font-size: .88rem; table-layout: auto; }
 td, th { padding: .43rem; text-align: left; border-bottom: 1px solid var(--rule); }
 th { background: #eff3f2; }
 .compact { margin: 0; padding-left: 1rem; }
+.returns h4 { margin: .5rem 0 .35rem; font-size: .92rem; }
+.return-item { margin-bottom: .45rem; }
+.return-item p { font-size: .85rem; margin: .1rem 0; }
 @media (max-width: 720px) {
   .layout { grid-template-columns: minmax(0, 1fr); gap: .6rem; }
   .site, .layout, .notices { padding-inline: .65rem; }
